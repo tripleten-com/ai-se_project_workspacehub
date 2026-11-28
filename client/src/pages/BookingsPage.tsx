@@ -428,6 +428,12 @@ export const BookingsPage = () => {
                           formatDateTimeInput(booking.endsAt)
                         }
                       />
+                      {bookingTouched[booking._id]?.endsAt &&
+                      editErrors.endsAt ? (
+                        <p className="text-sm text-danger">
+                          {editErrors.endsAt}
+                        </p>
+                      ) : null}
                     </div>
                     {bookingErrors[booking._id] ? (
                       <p className="mt-4 text-sm text-danger">
