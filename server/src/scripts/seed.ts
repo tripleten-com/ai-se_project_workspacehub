@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { connectToDatabase } from "../config/database";
 import { Booking } from "../models/Booking";
+import { Comment } from "../models/Comment";
 import { Organization } from "../models/Organization";
 import { Project } from "../models/Project";
 import { Task } from "../models/Task";
@@ -15,6 +16,7 @@ const seed = async () => {
     Project.deleteMany({}),
     User.deleteMany({}),
     Organization.deleteMany({}),
+    Comment.deleteMany({}),
   ]);
 
   const organization = await Organization.create({
@@ -72,7 +74,7 @@ const seed = async () => {
     },
   ]);
 
-  await Task.create([
+  const tasks = await Task.create([
     {
       organizationId: organization._id,
       projectId: projectOne._id,
@@ -82,6 +84,7 @@ const seed = async () => {
       priority: "medium",
       assignedTo: member._id,
       dueDate: new Date("2026-04-08T17:00:00.000Z"),
+      createdAt: new Date("2026-04-05T12:00:00.000Z"),
     },
     {
       organizationId: organization._id,
@@ -92,6 +95,7 @@ const seed = async () => {
       priority: "high",
       assignedTo: admin._id,
       dueDate: new Date("2026-04-10T16:00:00.000Z"),
+      createdAt: new Date("2026-04-04T12:00:00.000Z"),
     },
     {
       organizationId: organization._id,
@@ -102,6 +106,7 @@ const seed = async () => {
       priority: "high",
       assignedTo: owner._id,
       dueDate: new Date("2026-04-12T18:00:00.000Z"),
+      createdAt: new Date("2026-04-03T12:00:00.000Z"),
     },
     {
       organizationId: organization._id,
@@ -112,6 +117,7 @@ const seed = async () => {
       priority: "low",
       assignedTo: member._id,
       dueDate: new Date("2026-04-04T15:00:00.000Z"),
+      createdAt: new Date("2026-04-02T12:00:00.000Z"),
     },
     {
       organizationId: organization._id,
@@ -122,8 +128,48 @@ const seed = async () => {
       priority: "medium",
       assignedTo: owner._id,
       dueDate: new Date("2026-04-15T19:00:00.000Z"),
+      createdAt: new Date("2026-04-01T12:00:00.000Z"),
     },
   ]);
+
+  await Comment.create([
+    {
+      organizationId: organization._id,
+      taskId: tasks[0]._id,
+      authorId: owner._id,
+      content: "We should review the route structure before rewriting navigation.",
+    },
+    {
+      organizationId: organization._id,
+      taskId: tasks[0]._id,
+      authorId: admin._id,
+      content: "I can help document which routes are still actively used.",
+    },
+    {
+      organizationId: organization._id,
+      taskId: tasks[0]._id,
+      authorId: member._id,
+      content: "The stale links are concentrated in the account area.",
+    },
+  ]);
+
+  const temporaryMember = await User.create({
+    firstName: "Taylor",
+    lastName: "Temporary",
+    email: "temporary@workspacehub.dev",
+    passwordHash,
+    organizationId: organization._id,
+    role: "member",
+  });
+
+  await Comment.create({
+    organizationId: organization._id,
+    taskId: tasks[0]._id,
+    authorId: temporaryMember._id,
+    content: "This comment remains after its temporary author is removed.",
+  });
+
+  await User.deleteOne({ _id: temporaryMember._id });
 
   await Booking.create([
     {

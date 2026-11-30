@@ -75,3 +75,7 @@ When writing functions, always:
 - Use early returns for error conditions
 - Add meaningful variable names
 - Include at least one example usage in comments
+
+- Authentication: All routes must be protected by the requireAuth middleware.
+- Error Handling: All controller functions must be wrapped in asyncHandler() to automatically catch Promise rejections.
+- Response Formatting: Controllers must use the sendSuccess(res, data) utility instead of calling res.json() directly.
