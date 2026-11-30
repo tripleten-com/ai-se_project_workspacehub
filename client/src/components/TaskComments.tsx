@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { commentService } from "../services/commentService";
 import type { Comment, User } from "../types/models";
 
 interface TaskCommentsProps {
@@ -8,38 +9,38 @@ interface TaskCommentsProps {
 
 export const TaskComments = ({ taskId, users }: TaskCommentsProps) => {
   const [isExpanded, setIsExpanded] = useState(false);
+  const [comments, setComments] = useState<Comment[]>([]);
   const [content, setContent] = useState("");
-  const [comments, setComments] = useState<Comment[]>(() => [
-    {
-      _id: "mock-comment-1",
-      organizationId: "mock-organization",
-      taskId,
-      authorId: users[0]?._id ?? "unknown-author",
-      content: "The next step is to review the latest task details.",
-      createdAt: "2026-04-05T14:30:00.000Z",
-      updatedAt: "2026-04-05T14:30:00.000Z",
-    },
-    {
-      _id: "mock-comment-2",
-      organizationId: "mock-organization",
-      taskId,
-      authorId: users[1]?._id ?? "unknown-author",
-      content: "I added a note so the team can track the progress.",
-      createdAt: "2026-04-05T15:15:00.000Z",
-      updatedAt: "2026-04-05T15:15:00.000Z",
-    },
-    {
-      _id: "mock-comment-3",
-      organizationId: "mock-organization",
-      taskId,
-      authorId: "deleted-user",
-      content: "This comment demonstrates the deleted-author fallback.",
-      createdAt: "2026-04-05T16:00:00.000Z",
-      updatedAt: "2026-04-05T16:00:00.000Z",
-    },
-  ]);
+  const [loading, setLoading] = useState(false);
+  const [commentsLoaded, setCommentsLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleToggle = async () => {
+    const nextExpanded = !isExpanded;
+    setIsExpanded(nextExpanded);
+
+    if (!nextExpanded || commentsLoaded || loading) {
+      return;
+    }
+
+    setLoading(true);
+    setLoadError(null);
+
+    try {
+      const loadedComments = await commentService.list(taskId);
+      setComments(loadedComments);
+      setCommentsLoaded(true);
+    } catch (error) {
+      setLoadError(
+        error instanceof Error ? error.message : "Unable to load comments",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     const trimmedContent = content.trim();
@@ -47,25 +48,26 @@ export const TaskComments = ({ taskId, users }: TaskCommentsProps) => {
       return;
     }
 
-    const newComment: Comment = {
-      _id: `temporary-comment-${Date.now()}`,
-      organizationId: "mock-organization",
-      taskId,
-      authorId: users[0]?._id ?? "temporary-author",
-      content: trimmedContent,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
+    setCreateError(null);
 
-    setComments((current) => [newComment, ...current]);
-    setContent("");
+    try {
+      const newComment = await commentService.create(taskId, {
+        content: trimmedContent,
+      });
+      setComments((current) => [newComment, ...current]);
+      setContent("");
+    } catch (error) {
+      setCreateError(
+        error instanceof Error ? error.message : "Unable to create comment",
+      );
+    }
   };
 
   return (
     <>
       <button
         className="rounded-[10px] px-4 py-2 text-sm font-medium text-ink transition hover:bg-slate-100 active:opacity-70"
-        onClick={() => setIsExpanded((current) => !current)}
+        onClick={handleToggle}
         type="button"
       >
         {isExpanded
@@ -88,6 +90,15 @@ export const TaskComments = ({ taskId, users }: TaskCommentsProps) => {
               Add comment
             </button>
           </form>
+          {loading ? (
+            <p className="text-sm text-slate-500">Loading comments...</p>
+          ) : null}
+          {loadError ? (
+            <p className="text-sm text-danger">{loadError}</p>
+          ) : null}
+          {createError ? (
+            <p className="text-sm text-danger">{createError}</p>
+          ) : null}
           <ul className="space-y-3">
             {comments.map((comment) => {
               const author = users.find(
