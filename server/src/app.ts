@@ -10,14 +10,17 @@ import organizationRoutes from "./routes/organizationRoutes";
 import projectRoutes from "./routes/projectRoutes";
 import taskRoutes from "./routes/taskRoutes";
 import userRoutes from "./routes/userRoutes";
+import { connectToDatabase } from "./config/database";
+import { asyncHandler } from "./utils/asyncHandler";
 
-export const app = express();
+const app = express();
 
 app.use(
   cors({
     origin: env.clientOrigin,
   }),
 );
+
 app.use(express.json());
 app.use(morgan("dev"));
 
@@ -30,6 +33,13 @@ app.get("/api/health", (_req, res) => {
     error: null,
   });
 });
+app.use(
+  asyncHandler(async (_req, _res, next) => {
+    await connectToDatabase();
+    next();
+  }),
+);
+
 
 app.use("/api/auth", authRoutes);
 app.use("/api/organizations", organizationRoutes);
@@ -40,3 +50,5 @@ app.use("/api/bookings", bookingRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
+
+export default app;

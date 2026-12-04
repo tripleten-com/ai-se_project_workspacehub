@@ -6,6 +6,7 @@ import { Organization } from "../models/Organization";
 import { Project } from "../models/Project";
 import { Task } from "../models/Task";
 import { User } from "../models/User";
+import { deleteTask } from "../services/taskService";
 
 const seed = async () => {
   await connectToDatabase();
@@ -170,6 +171,26 @@ const seed = async () => {
   });
 
   await User.deleteOne({ _id: temporaryMember._id });
+
+  const ghostTask = await Task.create({
+    organizationId: organization._id,
+    projectId: projectOne._id,
+    title: "Temporary ghost task",
+    description: "Created only to leave a dangling taskId in the seed.",
+    status: "todo",
+    priority: "low",
+    assignedTo: null,
+    dueDate: null,
+  });
+
+  await Comment.create({
+    organizationId: organization._id,
+    taskId: ghostTask._id,
+    authorId: owner._id,
+    content: "This comment's task is deleted right after it is created.",
+  });
+
+  await Task.deleteOne({ _id: ghostTask._id });
 
   await Booking.create([
     {

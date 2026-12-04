@@ -1,6 +1,6 @@
-import { app } from "./app";
 import { connectToDatabase } from "./config/database";
 import { env } from "./config/env";
+import app from "./app";
 
 const start = async () => {
   await connectToDatabase();

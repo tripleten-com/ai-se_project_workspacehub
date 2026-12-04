@@ -50,7 +50,7 @@ export const createComment = async (
   });
 };
 
-export const updateComment = async (
+  export const updateComment = async (
   actor: AuthPayload,
   taskId: string,
   commentId: string,
@@ -66,9 +66,7 @@ export const updateComment = async (
     throw new AppError("You do not have permission to update this comment", 403);
   }
 
-  if (payload.content !== undefined) {
-    comment.content = requireStringLength(payload.content, "Content", 1);
-  }
+  comment.content = requireStringLength(payload.content, "Content", 1);
 
   await comment.save();
   return comment;
