@@ -190,8 +190,15 @@ const seed = async () => {
     content: "This comment's task is deleted right after it is created.",
   });
 
-  await Task.deleteOne({ _id: ghostTask._id });
-
+  await deleteTask(
+    {
+      userId: String(owner._id),
+      organizationId: String(organization._id),
+      role: "owner",
+    },
+    String(ghostTask._id),
+  );
+  
   await Booking.create([
     {
       organizationId: organization._id,
