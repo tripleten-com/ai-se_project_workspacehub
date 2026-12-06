@@ -13,5 +13,6 @@ coverage
 
 .env
 
+Prompt.md
 
-
+.vscode/mcp.json

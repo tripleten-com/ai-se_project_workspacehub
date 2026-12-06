@@ -1,0 +1,1497 @@
+{
+  "info": {
+    "_postman_id": "c1a2b3d4-e5f6-7890-abcd-ef1234567890",
+    "name": "Task Comment API - Edge Cases",
+    "description": "Adversarial/edge-case tests for the task comment API. Covers auth failures, malformed IDs, body validation, privilege escalation via body injection, content-type mismatches, and idempotency. Edit/Delete 403s (ownership enforcement) are out of scope.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5001",
+      "type": "string"
+    },
+    {
+      "key": "authToken",
+      "value": "REPLACE_WITH_VALID_JWT",
+      "type": "string",
+      "description": "A valid JWT for an authenticated member-role user"
+    },
+    {
+      "key": "authEmail",
+      "value": "owner@workspacehub.dev",
+      "type": "string",
+      "description": "Seeded user email used by setup login"
+    },
+    {
+      "key": "authPassword",
+      "value": "Password123!",
+      "type": "string",
+      "description": "Seeded user password used by setup login"
+    },
+    {
+      "key": "validTaskId",
+      "value": "REPLACE_WITH_EXISTING_TASK_ID",
+      "type": "string"
+    },
+    {
+      "key": "emptyTaskId",
+      "value": "REPLACE_WITH_EMPTY_TASK_ID",
+      "type": "string",
+      "description": "A valid task ID with no comments; created by Setup"
+    },
+    {
+      "key": "crossOrgTaskId",
+      "value": "REPLACE_WITH_TASK_ID_FROM_DIFFERENT_ORG",
+      "type": "string",
+      "description": "Intended to be a real task from a second organization, but the seed data only has one org - Setup falls back to a nonexistent ObjectId instead, making the request that uses this a duplicate of the 'task does not exist' check, not a true cross-org isolation test"
+    },
+    {
+      "key": "validCommentId",
+      "value": "REPLACE_WITH_EXISTING_COMMENT_ID",
+      "type": "string",
+      "description": "A comment that belongs to validTaskId and was authored by the token's user"
+    },
+    {
+      "key": "crossTaskCommentId",
+      "value": "REPLACE_WITH_COMMENT_ID_FROM_DIFFERENT_TASK",
+      "type": "string",
+      "description": "A valid comment ID that belongs to a *different* task than validTaskId"
+    }
+  ],
+  "item": [
+    {
+      "name": "Setup",
+      "description": "Run this first (or include it at the top of a full collection run) to populate authToken and all dynamic IDs for authenticated tests.",
+      "item": [
+        {
+          "name": "POST - login and store authToken",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\": \"{{authEmail}}\", \"password\": \"{{authPassword}}\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "login"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Token exists\", () => pm.expect(body?.data?.token).to.be.a('string').and.not.empty);",
+                  "pm.collectionVariables.set('authToken', body.data.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET - list tasks and store baseline IDs",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "const tasks = body?.data ?? [];",
+                  "pm.test(\"Seeded tasks exist\", () => pm.expect(tasks.length).to.be.greaterThan(1));",
+                  "pm.collectionVariables.set('validTaskId', tasks[0]._id);",
+                  "pm.collectionVariables.set('_projectId', tasks[0].projectId);",
+                  "pm.collectionVariables.set('_otherTaskId', tasks[1]._id);",
+                  "if ((pm.collectionVariables.get('crossOrgTaskId') || '').startsWith('REPLACE_WITH_')) {",
+                  "  pm.collectionVariables.set('crossOrgTaskId', '000000000000000000000001');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST - create empty fixture task",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"title\": \"Fixture Empty Task\", \"projectId\": \"{{_projectId}}\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.collectionVariables.set('emptyTaskId', body.data._id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST - create fixture comment for validTaskId",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": \"Fixture comment for edit/delete tests\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.collectionVariables.set('validCommentId', body.data._id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST - create fixture comment on a different task",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": \"Fixture cross-task comment\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{_otherTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{_otherTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.collectionVariables.set('crossTaskCommentId', body.data._id);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Auth & Token",
+      "description": "Every comment endpoint requires a valid Bearer token. These requests confirm that missing, malformed, and structurally valid-but-wrong tokens are all rejected the same way.",
+      "item": [
+        {
+          "name": "POST - no Authorization header",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": \"hello\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));",
+                  "pm.test(\"error.message is present\", () => pm.expect(pm.response.json().error.message).to.be.a('string').and.not.empty);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST - 'Bearer' keyword with no token",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer " }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": \"hello\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST - garbled token (not a JWT)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer thisisnotajwt" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": \"hello\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET - well-formed JWT signed with wrong secret",
+          "description": "A structurally valid HS256 JWT but signed with a different key - should be rejected, not crash the server.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NiIsIm9yZ2FuaXphdGlvbklkIjoiNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjYiLCJyb2xlIjoibWVtYmVyIiwiaWF0IjoxNjAwMDAwMDAwfQ.WRONG_SIGNATURE"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Invalid Task IDs",
+      "description": "Tests that apply to all HTTP methods on the comments resource. A malformed ObjectId should not crash the server, and a valid-format ID that resolves to a different org must return 404 (not 403, which would leak existence).",
+      "item": [
+        {
+          "name": "POST - taskId is plain text (not an ObjectId)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": \"hello\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/not-a-valid-id/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "not-a-valid-id", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400 or 404 (not 500)\", () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([400, 404]);",
+                  "});",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET - taskId is valid ObjectId but task does not exist",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/000000000000000000000001/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "000000000000000000000001", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST - taskId does not exist (write-path duplicate of the GET check)",
+          "description": "This was meant to test a task genuinely owned by a different org, but the seed data only has one organization, so crossOrgTaskId falls back to a nonexistent ObjectId (see Setup). That makes this a duplicate of \"GET - taskId is valid ObjectId but task does not exist\" - same outcome, just confirming the POST path also returns 404 (not 403, which would leak existence) rather than testing real cross-org isolation.",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": \"sneaking into another org\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{crossOrgTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{crossOrgTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404 (not 403 - no existence leak)\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DELETE - taskId is an SQL-injection-style string",
+          "description": "Confirms that unusual path segments are handled gracefully and do not cause a 500.",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/1' OR '1'='1/comments/{{validCommentId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "tasks",
+                "1' OR '1'='1",
+                "comments",
+                "{{validCommentId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400 or 404 (not 500)\", () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([400, 404]);",
+                  "});",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Add Comment - POST",
+      "description": "Validates body parsing, required field checks, type coercion, and privilege escalation via body injection.",
+      "item": [
+        {
+          "name": "Missing body entirely (no Content-Type)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Empty JSON body - {}",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"error mentions content/body field\", () => {",
+                  "  pm.expect(pm.response.json().error.message.toLowerCase()).to.include('content');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "content is empty string",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": \"\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "content is whitespace only - trimming check",
+          "description": "Checks that the server trims before validating, not after storing.",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": \"      \"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400 (whitespace-only content is rejected)\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "content is null",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": null}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "content is a number (type coercion check)",
+          "description": "Some frameworks silently coerce 42 → '42'. The API should reject non-string content types.",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": 42}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400 (numeric content not accepted)\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "content is an array",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": [\"line1\", \"line2\"]}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "content is 10,001 characters - max-length boundary",
+          "description": "If the API has a max-length guard, this should return 400. If it has no guard, this reveals a missing validation.",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": \"{{_hugeContent}}\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const huge = 'x'.repeat(10001);",
+                  "pm.collectionVariables.set('_hugeContent', huge);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// If a max-length guard exists it should reject with 400.",
+                  "// If 201 is returned, the API is missing a length cap.",
+                  "pm.test(\"Server does not crash (200-level or 400, never 500)\", () => {",
+                  "  pm.expect(pm.response.code).to.be.below(500);",
+                  "});",
+                  "if (pm.response.code === 201) {",
+                  "  console.warn('FINDING: No max-length guard - oversized comment was accepted');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "content contains an XSS payload",
+          "description": "The server should store it as plain text without executing or stripping it server-side - rendering safely is the client's job. A 500 here means the server is trying to parse the content.",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": \"<script>alert('xss')</script>\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Server does not crash on HTML content (not 500)\", () => {",
+                  "  pm.expect(pm.response.code).to.not.equal(500);",
+                  "});",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Stored content matches what was sent (not silently mangled)\", () => {",
+                  "    pm.expect(body.data.content).to.include('<script>');",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Attacker injects authorId to impersonate another user",
+          "description": "The server must derive authorId from the JWT, never from the request body.",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": \"I am the boss\", \"authorId\": \"000000000000000000000001\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request does not crash (not 500)\", () => pm.expect(pm.response.code).to.not.equal(500));",
+                  "if (pm.response.code === 201) {",
+                  "  pm.test(\"authorId in response matches token, not injected value\", () => {",
+                  "    pm.expect(pm.response.json().data.authorId).to.not.equal('000000000000000000000001');",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Attacker injects organizationId to escape org scope",
+          "description": "organizationId must always come from the verified JWT, not the body.",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": \"cross-org comment\", \"organizationId\": \"000000000000000000000001\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request does not crash (not 500)\", () => pm.expect(pm.response.code).to.not.equal(500));",
+                  "if (pm.response.code === 201) {",
+                  "  pm.test(\"organizationId in response matches token, not injected value\", () => {",
+                  "    pm.expect(pm.response.json().data.organizationId).to.not.equal('000000000000000000000001');",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Attacker attempts to set comment _id in body",
+          "description": "Injecting a specific _id can be used to collide with existing documents or guess future IDs.",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": \"id injection\", \"_id\": \"aaaaaaaaaaaaaaaaaaaaaaaa\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request does not crash (not 500)\", () => pm.expect(pm.response.code).to.not.equal(500));",
+                  "if (pm.response.code === 201) {",
+                  "  pm.test(\"_id in response is server-generated, not the injected value\", () => {",
+                  "    pm.expect(pm.response.json().data._id).to.not.equal('aaaaaaaaaaaaaaaaaaaaaaaa');",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Wrong Content-Type - form-urlencoded body",
+          "description": "Express will not parse this as JSON. The server should respond with 400, not silently accept an empty body.",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "content", "value": "form encoded comment" }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400 (form-encoded body not accepted)\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "NoSQL injection in content field",
+          "description": "Ensures the content string is stored as-is and not interpreted as a query operator.",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": {\"$gt\": \"\"}}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400 (object is not a valid content string)\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "List Comments - GET",
+      "description": "Tests for the list endpoint, including empty-result handling and query parameter abuse.",
+      "item": [
+        {
+          "name": "Valid task with no comments yet - expect empty array",
+          "description": "Should return 200 with an empty array, not 404.",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{emptyTaskId}}/comments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{emptyTaskId}}", "comments"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"data is an array\", () => pm.expect(pm.response.json().data).to.be.an('array'));",
+                  "pm.test(\"success is true\", () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "NoSQL injection via query param - ?filter[$gt]=",
+          "description": "A query param containing a Mongoose operator should be ignored or sanitized, not crash the server.",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments?filter[$gt]=",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"],
+              "query": [{ "key": "filter[$gt]", "value": "" }]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Server does not crash on operator query param (not 500)\", () => {",
+                  "  pm.expect(pm.response.code).to.not.equal(500);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Negative page number in query params",
+          "description": "Should either be ignored or return 400 - never crash.",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments?page=-1&limit=abc",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tasks", "{{validTaskId}}", "comments"],
+              "query": [
+                { "key": "page", "value": "-1" },
+                { "key": "limit", "value": "abc" }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Server does not crash on bad pagination params (not 500)\", () => {",
+                  "  pm.expect(pm.response.code).to.not.equal(500);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Edit Comment - PATCH",
+      "description": "Validation and ID-scoping tests for editing a comment. Ownership 403s are out of scope.",
+      "item": [
+        {
+          "name": "commentId is not a valid ObjectId",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": \"updated text\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments/not-an-id",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "tasks",
+                "{{validTaskId}}",
+                "comments",
+                "not-an-id"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400 or 404 (not 500)\", () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([400, 404]);",
+                  "});",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "commentId is valid ObjectId but comment does not exist",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": \"updated text\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments/000000000000000000000099",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "tasks",
+                "{{validTaskId}}",
+                "comments",
+                "000000000000000000000099"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "commentId belongs to a different task (cross-task comment access)",
+          "description": "PATCH /tasks/A/comments/<commentFromTaskB> should return 404, not update the comment.",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": \"updated via wrong task path\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments/{{crossTaskCommentId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "tasks",
+                "{{validTaskId}}",
+                "comments",
+                "{{crossTaskCommentId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404 (comment not in this task's scope)\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "content set to empty string",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": \"\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments/{{validCommentId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "tasks",
+                "{{validTaskId}}",
+                "comments",
+                "{{validCommentId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "content set to whitespace only",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": \"   \"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments/{{validCommentId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "tasks",
+                "{{validTaskId}}",
+                "comments",
+                "{{validCommentId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400 (whitespace-only content rejected on edit too)\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Empty body - {} (no fields to update)",
+          "description": "Sending an empty update should not silently succeed without changing anything, and should not crash.",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments/{{validCommentId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "tasks",
+                "{{validTaskId}}",
+                "comments",
+                "{{validCommentId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400 (no-op update rejected)\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Attacker tries to change taskId via body",
+          "description": "Updating taskId through the PATCH body should be silently ignored or rejected.",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"content\": \"moved comment\", \"taskId\": \"000000000000000000000001\"}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments/{{validCommentId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "tasks",
+                "{{validTaskId}}",
+                "comments",
+                "{{validCommentId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Server does not crash (not 500)\", () => pm.expect(pm.response.code).to.not.equal(500));",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test(\"taskId was not changed\", () => {",
+                  "    pm.expect(pm.response.json().data.taskId).to.not.equal('000000000000000000000001');",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Delete Comment - DELETE",
+      "description": "ID validation and idempotency checks for deleting a comment. Ownership 403s are out of scope.",
+      "item": [
+        {
+          "name": "commentId is not a valid ObjectId",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments/not-an-id",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "tasks",
+                "{{validTaskId}}",
+                "comments",
+                "not-an-id"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400 or 404 (not 500)\", () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([400, 404]);",
+                  "});",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "commentId is valid ObjectId but comment does not exist",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments/000000000000000000000099",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "tasks",
+                "{{validTaskId}}",
+                "comments",
+                "000000000000000000000099"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "commentId belongs to a different task (cross-task delete)",
+          "description": "DELETE /tasks/A/comments/<commentFromTaskB> should return 404.",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments/{{crossTaskCommentId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "tasks",
+                "{{validTaskId}}",
+                "comments",
+                "{{crossTaskCommentId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404 (comment not in this task's scope)\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"success is false\", () => pm.expect(pm.response.json().success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Second DELETE on an already-deleted comment (double-delete)",
+          "description": "Deleting the same comment twice should return 404 on the second call, not 200 or 500.",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{validTaskId}}/comments/{{validCommentId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "tasks",
+                "{{validTaskId}}",
+                "comments",
+                "{{validCommentId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"First delete succeeds\", () => pm.response.to.have.status(200));",
+                  "const secondDeleteUrl = `${pm.collectionVariables.get('baseUrl')}/api/tasks/${pm.collectionVariables.get('validTaskId')}/comments/${pm.collectionVariables.get('validCommentId')}`;",
+                  "pm.sendRequest({",
+                  "  url: secondDeleteUrl,",
+                  "  method: 'DELETE',",
+                  "  header: { Authorization: `Bearer ${pm.collectionVariables.get('authToken')}` }",
+                  "}, (err, res) => {",
+                  "  pm.test(\"Second delete returns 404 (not 200 or 500)\", () => {",
+                  "    pm.expect(err).to.equal(null);",
+                  "    pm.expect(res.code).to.eql(404);",
+                  "  });",
+                  "",
+                  "  if (res && res.code === 404) {",
+                  "    const body = res.json();",
+                  "    pm.test(\"Second delete success is false\", () => pm.expect(body.success).to.eql(false));",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,662 @@
+{
+  "info": {
+    "name": "WorkspaceHub Comments Authorization",
+    "description": "Tests comment edit and delete authorization for owner, admin, and member roles.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5001/api" },
+    { "key": "ownerToken", "value": "" },
+    { "key": "adminToken", "value": "" },
+    { "key": "memberToken", "value": "" },
+    { "key": "taskId", "value": "" },
+    { "key": "ownerEditCommentId", "value": "" },
+    { "key": "ownerDeleteCommentId", "value": "" },
+    { "key": "memberEditCommentId", "value": "" },
+    { "key": "memberDeleteCommentId", "value": "" },
+    { "key": "ownerEditAnyCommentId", "value": "" },
+    { "key": "ownerDeleteAnyCommentId", "value": "" },
+    { "key": "adminEditAnyCommentId", "value": "" },
+    { "key": "adminDeleteAnyCommentId", "value": "" },
+    { "key": "memberForbiddenEditCommentId", "value": "" },
+    { "key": "memberForbiddenDeleteCommentId", "value": "" }
+  ],
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const code = pm.response.code;",
+          "if (code >= 200 && code < 300) {",
+          "  pm.test('Response follows sendSuccess shape', function () {",
+          "    const body = pm.response.json();",
+          "    pm.expect(body.success).to.eql(true);",
+          "    pm.expect(body).to.have.property('data');",
+          "    pm.expect(body.error).to.eql(null);",
+          "  });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "01 Log in owner",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"owner@workspacehub.dev\",\n  \"password\": \"Password123!\"\n}"
+        },
+        "url": "{{baseUrl}}/auth/login"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "pm.collectionVariables.set('ownerToken', body.data.token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Log in admin",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"admin@workspacehub.dev\",\n  \"password\": \"Password123!\"\n}"
+        },
+        "url": "{{baseUrl}}/auth/login"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "pm.collectionVariables.set('adminToken', body.data.token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Log in member",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"member@workspacehub.dev\",\n  \"password\": \"Password123!\"\n}"
+        },
+        "url": "{{baseUrl}}/auth/login"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "pm.collectionVariables.set('memberToken', body.data.token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 List tasks and set first task ID",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+        ],
+        "url": "{{baseUrl}}/tasks"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "pm.test('Tasks array is not empty', function () { pm.expect(body.data).to.be.an('array').that.is.not.empty; });",
+              "pm.collectionVariables.set('taskId', body.data[0]._id);"
+            ]
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "05 Setup owner author edit comment",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{ownerToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Owner author edit test comment\"\n}"
+        },
+        "url": "{{baseUrl}}/tasks/{{taskId}}/comments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+              "const body = pm.response.json(); pm.collectionVariables.set('ownerEditCommentId', body.data._id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 Setup owner author delete comment",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{ownerToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Owner author delete test comment\"\n}"
+        },
+        "url": "{{baseUrl}}/tasks/{{taskId}}/comments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+              "const body = pm.response.json(); pm.collectionVariables.set('ownerDeleteCommentId', body.data._id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Setup member author edit comment",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{memberToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Member author edit test comment\"\n}"
+        },
+        "url": "{{baseUrl}}/tasks/{{taskId}}/comments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+              "const body = pm.response.json(); pm.collectionVariables.set('memberEditCommentId', body.data._id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 Setup member author delete comment",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{memberToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Member author delete test comment\"\n}"
+        },
+        "url": "{{baseUrl}}/tasks/{{taskId}}/comments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+              "const body = pm.response.json(); pm.collectionVariables.set('memberDeleteCommentId', body.data._id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 Setup owner edit-any comment",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{ownerToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Owner privileged edit test comment\"\n}"
+        },
+        "url": "{{baseUrl}}/tasks/{{taskId}}/comments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+              "const body = pm.response.json(); pm.collectionVariables.set('ownerEditAnyCommentId', body.data._id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 Setup owner delete-any comment",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{ownerToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Owner privileged delete test comment\"\n}"
+        },
+        "url": "{{baseUrl}}/tasks/{{taskId}}/comments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+              "const body = pm.response.json(); pm.collectionVariables.set('ownerDeleteAnyCommentId', body.data._id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11 Setup admin edit-any comment",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Admin privileged edit test comment\"\n}"
+        },
+        "url": "{{baseUrl}}/tasks/{{taskId}}/comments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+              "const body = pm.response.json(); pm.collectionVariables.set('adminEditAnyCommentId', body.data._id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "12 Setup admin delete-any comment",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Admin privileged delete test comment\"\n}"
+        },
+        "url": "{{baseUrl}}/tasks/{{taskId}}/comments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+              "const body = pm.response.json(); pm.collectionVariables.set('adminDeleteAnyCommentId', body.data._id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "13 Setup member forbidden edit comment",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{ownerToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Member forbidden edit test comment\"\n}"
+        },
+        "url": "{{baseUrl}}/tasks/{{taskId}}/comments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+              "const body = pm.response.json(); pm.collectionVariables.set('memberForbiddenEditCommentId', body.data._id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "14 Setup member forbidden delete comment",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Member forbidden delete test comment\"\n}"
+        },
+        "url": "{{baseUrl}}/tasks/{{taskId}}/comments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+              "const body = pm.response.json(); pm.collectionVariables.set('memberForbiddenDeleteCommentId', body.data._id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 Setup owner delete-any comment",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{ownerToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Owner privileged delete test comment\"\n}"
+        },
+        "url": "{{baseUrl}}/tasks/{{taskId}}/comments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 201', function () { pm.response.to.have.status(201); });",
+              "const body = pm.response.json(); pm.collectionVariables.set('ownerDeleteAnyCommentId', body.data._id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "15 Owner author edits comment",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{ownerToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Owner author edited successfully\"\n}"
+        },
+        "url": "{{baseUrl}}/tasks/{{taskId}}/comments/{{ownerEditCommentId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', function () { pm.response.to.have.status(200); });"
+            ]
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "17 Member author edits comment",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{memberToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Member author edited successfully\"\n}"
+        },
+        "url": "{{baseUrl}}/tasks/{{taskId}}/comments/{{memberEditCommentId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', function () { pm.response.to.have.status(200); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "18 Member author deletes comment",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{memberToken}}" }
+        ],
+        "url": "{{baseUrl}}/tasks/{{taskId}}/comments/{{memberDeleteCommentId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+              "const body = pm.response.json(); pm.test('Deleted result is true', function () { pm.expect(body.data.deleted).to.eql(true); });"
+            ]
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "19 Owner edits another user's comment",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{ownerToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Owner privileged edit succeeded\"\n}"
+        },
+        "url": "{{baseUrl}}/tasks/{{taskId}}/comments/{{ownerEditAnyCommentId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', function () { pm.response.to.have.status(200); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "20 Owner deletes another user's comment",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+        ],
+        "url": "{{baseUrl}}/tasks/{{taskId}}/comments/{{ownerDeleteAnyCommentId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+              "const body = pm.response.json(); pm.test('Deleted result is true', function () { pm.expect(body.data.deleted).to.eql(true); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "21 Admin edits another user's comment",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Admin privileged edit succeeded\"\n}"
+        },
+        "url": "{{baseUrl}}/tasks/{{taskId}}/comments/{{adminEditAnyCommentId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', function () { pm.response.to.have.status(200); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "22 Admin deletes another user's comment",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+        ],
+        "url": "{{baseUrl}}/tasks/{{taskId}}/comments/{{adminDeleteAnyCommentId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+              "const body = pm.response.json(); pm.test('Deleted result is true', function () { pm.expect(body.data.deleted).to.eql(true); });"
+            ]
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "23 Member gets 403 editing owner comment",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{memberToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"This member edit must be forbidden\"\n}"
+        },
+        "url": "{{baseUrl}}/tasks/{{taskId}}/comments/{{memberForbiddenEditCommentId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 403 Forbidden', function () { pm.response.to.have.status(403); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "24 Member gets 403 deleting admin comment",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{memberToken}}" }
+        ],
+        "url": "{{baseUrl}}/tasks/{{taskId}}/comments/{{memberForbiddenDeleteCommentId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 403 Forbidden', function () { pm.response.to.have.status(403); });"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
