@@ -1,18 +1,35 @@
-import { api, unwrapResponse } from "./api";
+import { api, unwrapResponse, type ApiEnvelope } from "./api";
 import type { Booking } from "../types/models";
 
+export interface BookingCreateInput {
+  title: string;
+  description: string;
+  startsAt: string;
+  endsAt: string;
+}
+
 export const bookingService = {
-  list: () => unwrapResponse<Booking[]>(api.get("/bookings")),
-  getById: (id: string) => unwrapResponse<Booking>(api.get(`/bookings/${id}`)),
-  create: (
-    payload: Pick<Booking, "title" | "description" | "startsAt" | "endsAt">,
-  ) => unwrapResponse<Booking>(api.post("/bookings", payload)),
-  update: (
-    id: string,
-    payload: Partial<
-      Pick<Booking, "title" | "description" | "startsAt" | "endsAt">
-    >,
-  ) => unwrapResponse<Booking>(api.patch(`/bookings/${id}`, payload)),
-  delete: (id: string) =>
-    unwrapResponse<{ deleted: boolean }>(api.delete(`/bookings/${id}`)),
+  async list(): Promise<Booking[]> {
+    return unwrapResponse<Booking[]>(
+      api.get<ApiEnvelope<Booking[]>>("/bookings"),
+    );
+  },
+
+  async create(input: BookingCreateInput): Promise<Booking> {
+    return unwrapResponse<Booking>(
+      api.post<ApiEnvelope<Booking>>("/bookings", input),
+    );
+  },
+
+  async update(bookingId: string, input: BookingCreateInput): Promise<Booking> {
+    return unwrapResponse<Booking>(
+      api.put<ApiEnvelope<Booking>>(`/bookings/${bookingId}`, input),
+    );
+  },
+
+  async delete(bookingId: string): Promise<void> {
+    await unwrapResponse<null>(
+      api.delete<ApiEnvelope<null>>(`/bookings/${bookingId}`),
+    );
+  },
 };
